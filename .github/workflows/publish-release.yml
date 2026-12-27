@@ -49,8 +49,9 @@ jobs:
           ANAME: ${{ inputs.artifact_name }}
         run: |
           set -euo pipefail
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --title "UniXNU-sheng build artifacts (draft)" --notes "Split parts of ${{ inputs.artifact_name }} (artifact ${{ inputs.artifact_id }}). Join: Windows cmd: copy /b part.001+part.002+... full.zip  (or 7-Zip). Draft release, not public."
+          R="${{ github.repository }}"
+          if ! gh release view "$TAG" -R "$R" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$R" --draft --title "UniXNU-sheng build artifacts (draft)" --notes "Split parts of ${{ inputs.artifact_name }} (artifact ${{ inputs.artifact_id }}). Join the parts with copy /b or 7-Zip. Draft release, not public."
           fi
-          gh release upload "$TAG" out/* --clobber
-          gh release view "$TAG" --json url,isDraft,assets --jq '{url,isDraft,assets:[.assets[].name]}'
+          gh release upload "$TAG" -R "$R" out/* --clobber
+          gh release view "$TAG" -R "$R" --json url,isDraft,assets --jq '{url,isDraft,assets:[.assets[].name]}'
