@@ -1,0 +1,56 @@
+name: publish-release
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: artifact id to fetch
+        required: true
+        default: "17978710786"
+      artifact_name:
+        description: file name of the artifact zip
+        required: true
+        default: "sheng-macos-27-16k"
+      tag:
+        required: true
+        default: "v1.0.0-sheng-artifacts"
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Download artifact (internal network)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AID: ${{ inputs.artifact_id }}
+          ANAME: ${{ inputs.artifact_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          curl -sSL --retry 3 --max-time 1800 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${AID}/zip" -o "out/${ANAME}.zip"
+          ls -la out/
+          test -s "out/${ANAME}.zip"
+      - name: Split into <2GB parts
+        run: |
+          set -euo pipefail
+          cd out
+          split -b 1900M -d -a 3 --numeric-suffixes=1 "${ANAME}.zip" "${ANAME}.zip."
+          rm -f "${ANAME}.zip"
+          ls -la
+        env:
+          ANAME: ${{ inputs.artifact_name }}
+      - name: Create draft release and upload parts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ANAME: ${{ inputs.artifact_name }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --title "UniXNU-sheng build artifacts (draft)" --notes "Split parts of ${{ inputs.artifact_name }} (artifact ${{ inputs.artifact_id }}). Join: Windows cmd: copy /b part.001+part.002+... full.zip  (or 7-Zip). Draft release, not public."
+          fi
+          gh release upload "$TAG" out/* --clobber
+          gh release view "$TAG" --json url,isDraft,assets --jq '{url,isDraft,assets:[.assets[].name]}'
