@@ -42,7 +42,7 @@ jobs:
           ls -la
         env:
           ANAME: ${{ inputs.artifact_name }}
-      - name: Create draft release and upload parts
+      - name: Create draft release and upload parts (sequential, skip done)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
@@ -53,5 +53,16 @@ jobs:
           if ! gh release view "$TAG" -R "$R" >/dev/null 2>&1; then
             gh release create "$TAG" -R "$R" --draft --title "UniXNU-sheng build artifacts (draft)" --notes "Split parts of ${{ inputs.artifact_name }} (artifact ${{ inputs.artifact_id }}). Join the parts with copy /b or 7-Zip. Draft release, not public."
           fi
-          gh release upload "$TAG" -R "$R" out/* --clobber
-          gh release view "$TAG" -R "$R" --json url,isDraft,assets --jq '{url,isDraft,assets:[.assets[].name]}'
+          existing="$(gh release view "$TAG" -R "$R" --json assets --jq '.assets[] | "\(.name) \(.size) \(.state)"')"
+          for f in out/*; do
+            n="$(basename "$f")"; want="$(stat -c%s "$f")"
+            if echo "$existing" | grep -qx "$n $want uploaded"; then echo "skip $n (already uploaded, size matches)"; continue; fi
+            ok=0
+            for i in 1 2 3 4; do
+              echo "uploading $n ($want bytes), try $i ..."
+              if timeout 600 gh release upload "$TAG" -R "$R" "$f" --clobber; then ok=1; break; fi
+              echo "retry $n after failure"; sleep 8
+            done
+            if [ "$ok" != 1 ]; then echo "FAILED to upload $n"; exit 1; fi
+          done
+          gh release view "$TAG" -R "$R" --json url,isDraft,assets --jq '{url,isDraft,assets:[.assets[]|{name,size,state}]}'
